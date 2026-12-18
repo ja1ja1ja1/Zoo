@@ -480,3 +480,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Anotações pessoais da mentoria
+/contexto-mentoria.md
