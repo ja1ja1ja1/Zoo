@@ -11,9 +11,9 @@ namespace DinoZoo.Api.Services
         {
             _context = context;
         }
-        public Task<List<EspecieRespostaDto>> ListarEspeciesAsync()
+        public async Task<List<EspecieRespostaDto>> ListarEspeciesAsync()
         {
-            return _context.Especies
+            return await _context.Especies
                 .Select(e => new EspecieRespostaDto(
                     e.Id, e.Nome, e.Alimentacao, e.NivelPerigo, e.Habitat, e.MinPeso, e.MaxPeso, e.MinTamanho, e.MaxTamanho
                     ))
@@ -21,9 +21,9 @@ namespace DinoZoo.Api.Services
 
 
         }
-        public Task<List<TipoRecintoRespostaDto>> ListarTiposRecintoAsync()
+        public async Task<List<TipoRecintoRespostaDto>> ListarTiposRecintoAsync()
         {
-            return _context.TiposRecintos
+            return await _context.TiposRecintos
                 .Select(r => new TipoRecintoRespostaDto(
                     r.Id, r.Nome, r.Terreno, r.Clima, r.Vegetacao, r.QtdMaximoDino
                     ))

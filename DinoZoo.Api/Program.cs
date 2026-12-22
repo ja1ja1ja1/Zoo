@@ -29,6 +29,12 @@ builder.Services.AddDbContext<DinoZooContext>(options =>
     }));
 
 builder.Services.AddScoped<ICatalogoService, CatalogoService>();
+builder.Services.AddScoped<IRecintoService, RecintoService>();
+
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddScoped<IZooAtualService, ZooAtualDevService>();
+}
 
 var app = builder.Build();
 
