@@ -26,6 +26,15 @@ builder.Services.AddDbContext<DinoZooContext>(options =>
     .UseSeeding((context, _) =>
     {
         CatalogoSeed.Inicializar((DinoZooContext)context);
+        if (builder.Environment.IsDevelopment())
+        {
+            var nomeZoo = builder.Configuration
+                .GetValue<string>("Desenvolvimento:NomeZoo")
+                ?? throw new InvalidOperationException(
+                    "Nome do zoológico de desenvolvimento não configurado.");
+
+            ZooDesenvolvimentoSeed.Inicializar((DinoZooContext)context, nomeZoo);
+        }
     }));
 
 builder.Services.AddScoped<ICatalogoService, CatalogoService>();

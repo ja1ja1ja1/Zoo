@@ -7,6 +7,7 @@ namespace DinoZoo.Api.Services
     {
         Task<List<RecintoRespostaDto>> ListarRecintosAsync(int zooId);
         Task<Resultado<RecintoRespostaDto>> AdquirirRecintoAsync(int zooId, AdquirirRecintoDto dto);
+        Task<Resultado<RecintoRespostaDto>> ObterRecintoAsync(int zooId, int id);
 
     }
 }

@@ -15,7 +15,7 @@ namespace DinoZoo.Api.Controllers
         [HttpGet("especies")]
         public async Task<IActionResult> ListarEspecies()
         {
-            var especies = _catalogo.ListarEspeciesAsync();
+            var especies = await _catalogo.ListarEspeciesAsync();
 
             return Ok(especies);
 
@@ -23,7 +23,7 @@ namespace DinoZoo.Api.Controllers
         [HttpGet("recintos")]
         public async Task<IActionResult> ListarRecintos()
         {
-            var recintos = _catalogo.ListarTiposRecintoAsync();
+            var recintos = await _catalogo.ListarTiposRecintoAsync();
 
             return Ok(recintos);
 

@@ -143,7 +143,7 @@ Esse é o padrão recomendado para o controller. Um serviço que promete uma `Ta
 | `SingleAsync()` | Exceção | Retorna o registro | Exceção |
 | `SingleOrDefaultAsync()` | Padrão do tipo | Retorna o registro | Exceção |
 
-**Exemplo em estudo.** O [serviço de desenvolvimento](DinoZoo.Api/Services/ZooAtualDevService.cs) busca o ID pelo nome. Com `Select(z => z.Id)`, o padrão é `0`. A alternativa abaixo torna explícita a ausência de um registro e detecta nomes duplicados.
+**Exemplo do projeto.** O [serviço de desenvolvimento](DinoZoo.Api/Services/ZooAtualDevService.cs) busca o ID pelo nome. Com `Select(z => z.Id)`, o padrão é `0`. A projeção para `int?` permite identificar a ausência de um registro pelo valor `null`.
 
 ```csharp
 var zooId = await _context.Zoos
@@ -151,9 +151,13 @@ var zooId = await _context.Zoos
     .Select(z => (int?)z.Id)
     .SingleOrDefaultAsync();
 
-return zooId ?? throw new InvalidOperationException(
-    "O zoológico de desenvolvimento não foi encontrado.");
+if (zooId == null)
+    throw new InvalidOperationException("Zoo não existe");
+
+return zooId.Value;
 ```
+
+O `if` interrompe a execução quando falta o ID. A variável continua sendo `int?`, e `.Value` extrai o `int` exigido pelo contrato `Task<int>`. Uma forma equivalente é `return zooId ?? throw new InvalidOperationException("Zoo não existe");`.
 
 Sem `OrderBy`, o primeiro registro não tem ordem garantida. `SingleOrDefaultAsync` detecta duplicidade durante a leitura. Uma restrição de unicidade no banco impediria as duplicatas na gravação.
 
@@ -245,13 +249,50 @@ if (nomesExistentes.Add(especie.Nome))
 | Situação | Onde tratar | Recurso |
 |---|---|---|
 | O cliente envia um ID negativo | [DTO de entrada](DinoZoo.Api/DTOs/AdquirirRecintoDto.cs) | `[Range(1, int.MaxValue)]` restringe o intervalo de entrada. |
-| O ID é positivo, mas o tipo de recinto não existe | Serviço | `Resultado<T>.Falha(mensagem)` representa uma falha prevista. |
+| O ID é positivo, mas o tipo de recinto não existe | Serviço | `Resultado<T>.Falha(mensagem, TipoErro.Validacao)` identifica uma falha prevista. |
 | O recinto foi salvo | Serviço | `Resultado<T>.Ok(dto)` devolve os dados para o controller. |
 | A configuração de desenvolvimento está vazia | Serviço de identificação | `string.IsNullOrWhiteSpace` identifica nulo, vazio ou espaços. A exceção indica um problema de configuração. |
 
 [Resultado<T>](DinoZoo.Api/Common/Resultado.cs) usa um construtor privado e métodos fábrica estáticos. `where T : class` restringe os dados a tipos por referência. `ThrowIfNull` protege o sucesso sem dados e `ThrowIfNullOrWhiteSpace` impede uma falha sem mensagem. Uma verificação que interrompe cedo um fluxo inválido é uma *guard clause*.
 
 O controller traduz os resultados para HTTP. A convenção planejada usa **200** para consulta, **201** com `Location` para criação, **400** para entrada inválida, **401** para ausência de autenticação válida, **403** para falta de permissão, **404** para recurso não encontrado e **409** para conflito com o estado atual.
+
+### Por que a categoria do erro é anulável?
+
+Em um sucesso, `Erro` e `TipoErro` ficam nulos. Em uma falha, `Dados` fica nulo e a assinatura `Falha(string erro, TipoErro tipo)` exige uma categoria. O [enum TipoErro](DinoZoo.Api/Common/TipoErro.cs) permite ao controller escolher o status HTTP sem comparar textos. O mapeamento planejado é `Validacao` → 400, `NaoEncontrado` → 404 e `Conflito` → 409.
+
+Ao adicionar um argumento obrigatório, as chamadas antigas passam a gerar o erro de compilação `CS7036`. Cada chamada precisa informar qual categoria descreve aquela falha.
+
+### Duas formas de escolher a resposta HTTP
+
+O [RecintosController](DinoZoo.Api/Controllers/RecintosController.cs) usa o `switch` tradicional. Cada `case` executa instruções e pode ter seu próprio `return`. A expressão `switch` produz um valor, que pode ser devolvido com um único `return`. Exemplo equivalente para as falhas:
+
+```csharp
+return resultado.TipoErro switch
+{
+    TipoErro.Validacao => BadRequest(resultado.Erro),
+    TipoErro.NaoEncontrado => NotFound(resultado.Erro),
+    TipoErro.Conflito => Conflict(resultado.Erro),
+    _ => StatusCode(500)
+};
+```
+
+Aqui, `_` cobre qualquer valor restante, inclusive `null`. O código 500 indica uma falha inesperada no mapeamento.
+
+### Como ligar a criação à consulta individual
+
+O [RecintosController](DinoZoo.Api/Controllers/RecintosController.cs) usa `CreatedAtAction(nameof(ObterRecinto), new { id = resultado.Dados!.Id }, resultado.Dados)`. O primeiro argumento identifica a ação de consulta, o segundo preenche o parâmetro da rota e o terceiro fornece o corpo da resposta 201.
+
+**Como conferir o fluxo em desenvolvimento**
+
+1. Consulte `GET /recintos` e anote o total. Escolha um tipo em `GET /catalogo/recintos`.
+2. Envie `POST /recintos` com o JSON `{"tipoRecintoId": 2}` se o tipo 2 existir. Cada POST válido cria um novo recinto.
+3. Confira o status 201 e siga o endereço do cabeçalho `Location` com GET. A resposta deve ser 200 com os mesmos dados da criação, se o recinto ainda não mudou.
+4. Consulte a lista de novo. Ela deve ter um item a mais, com o ID adquirido e ocupação zero.
+
+No teste local, o tipo 2 gerou o recinto 1. Por isso o endereço terminou em `/recintos/1`. Os IDs podem variar entre bancos.
+
+O parâmetro `id` vem da rota. O `zooId` vem do serviço que identifica o jogador. Filtrar pelos dois na mesma consulta permite devolver 404 tanto para um recinto inexistente quanto para um recinto de outro zoo.
 
 ## 8. Ferramentas
 
@@ -266,6 +307,23 @@ O controller traduz os resultados para HTTP. A convenção planejada usa **200**
 | `GetConnectionString("DefaultConnection")` | Lê `ConnectionStrings:DefaultConnection`. As credenciais locais ficam fora do Git, em User Secrets. |
 | Visual Studio | F12 abre a definição. Ctrl + Shift + Espaço mostra assinaturas e sobrecargas. |
 | SQL Server Management Studio (SSMS) | Permite inspecionar tabelas, índices e restrições e conferir as contagens do seed. |
+
+### Como o zoológico de desenvolvimento será escolhido
+
+1. **Ao iniciar a API**, os perfis locais `http` e `https` de [launchSettings.json](DinoZoo.Api/Properties/launchSettings.json) definem `ASPNETCORE_ENVIRONMENT` como `Development`. O builder lê [appsettings.json](DinoZoo.Api/appsettings.json) e sobrepõe as chaves presentes em [appsettings.Development.json](DinoZoo.Api/appsettings.Development.json). A chave `Desenvolvimento:NomeZoo` fica no arquivo específico de desenvolvimento.
+2. **Ao registrar os serviços**, `IsDevelopment()` permite associar `IZooAtualService` a `ZooAtualDevService`. O registro não consulta o banco.
+3. **Na preparação do banco**, o [ZooDesenvolvimentoSeed](DinoZoo.Api/Data/ZooDesenvolvimentoSeed.cs) valida o nome e usa `if (context.Zoos.Any(z => z.Nome == nomeZoo)) return;`. Esse retorno antecipado (*early return*) encerra o método quando o zoo já existe. Assim, só chega a `Add` e `SaveChanges` quando precisa cadastrar o zoo. O `UseSeeding` chama esse método apenas quando `builder.Environment.IsDevelopment()` é verdadeiro. A carga do catálogo é independente.
+4. **Durante uma requisição**, o catálogo é comum a todos. Para listar recintos adquiridos, o futuro controller pedirá `IZooAtualService` ao contêiner e chamará `ObterZooIdAsync()`. Só essa chamada fará a busca do ID pelo nome. Os perfis de inicialização da API não garantem o ambiente de comandos externos.
+
+Fora de Development, o serviço de teste fica sem registro. A implementação que identificará o jogador autenticado está prevista para a Fase 5.
+
+**Teste de idempotência no SQL Server.** Com a conexão local configurada, execute duas vezes `dotnet ef database update --project DinoZoo.Api -- --environment Development`. Confira antes e depois de cada execução:
+
+```sql
+SELECT Id, Nome FROM dbo.Zoos WHERE Nome = N'Zoo Desenvolvimento';
+```
+
+No teste do projeto, a tabela começou vazia. A primeira execução criou um zoológico e a segunda manteve o mesmo ID. O log do EF Core mostrou como o `Any()` foi traduzido em `EXISTS`. Ao encontrar o nome na segunda execução, o seed retornou sem executar outro `INSERT`. O valor numérico do ID pode variar entre bancos.
 
 ### Terminal na raiz da solução
 

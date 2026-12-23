@@ -19,12 +19,14 @@ namespace DinoZoo.Api.Services
 
             if (string.IsNullOrWhiteSpace(zooNome)) throw new InvalidOperationException("A configuração 'Desenvolvimento:NomeZoo' deve estar preenchida.");
 
-            var zoo = await _context.Zoos
+            var zooId = await _context.Zoos
                 .Where(z => z.Nome == zooNome)
-                .Select(z => z.Id)
-                .FirstOrDefaultAsync();
+                .Select(z => (int?)z.Id)
+                .SingleOrDefaultAsync();
 
-            return zoo;
+            if (zooId == null) throw new InvalidOperationException("Zoo não existe");
+
+            return zooId.Value;
         }
     }
 }
