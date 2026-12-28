@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using DinoZoo.Api.Entities;
+using Microsoft.EntityFrameworkCore;
 
 namespace DinoZoo.Api.Data
 {
@@ -54,5 +55,6 @@ namespace DinoZoo.Api.Data
         {
 
         }
+
     }
 }

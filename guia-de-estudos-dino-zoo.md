@@ -12,6 +12,8 @@ Este guia acompanha as fases 1 a 3. Cada seção explica uma decisão do projeto
 | Como evitar duplicatas no catálogo? | [6. Coleções e desempenho](#6-coleções-e-desempenho) |
 | Como validar entradas e comunicar falhas? | [7. Validação e resultados](#7-validação-e-resultados) |
 | Como configurar, compilar e versionar? | [8. Ferramentas](#8-ferramentas) |
+| Quando extrair código repetido? | [9. DRY e refatoração](#9-dry-e-refatoração) |
+| Como sortear peso e tamanho? | [10. Sorteio e arredondamento](#10-sorteio-e-arredondamento) |
 
 ## 1. Caminho da requisição
 
@@ -53,6 +55,12 @@ Quando um construtor pede `ICatalogoService`, o contêiner fornece `CatalogoServ
 **SOLID no projeto.** A responsabilidade única (S) orienta separar HTTP, regras de negócio e persistência. A inversão de dependência (D) permite que o controller dependa de uma interface. O princípio aberto/fechado (O) aparece quando outra implementação atende ao mesmo contrato sem exigir alterações nos consumidores.
 
 ## 2. Tipos e variáveis
+
+### Pastas, namespaces e using
+
+A pasta organiza os arquivos no disco. O `namespace` organiza os tipos no código. No DinoZoo, seguimos a convenção de alinhar os dois. Por exemplo, `Entities/Dinossauro.cs` declara `namespace DinoZoo.Api.Entities`. Mover o arquivo por si só não altera essa declaração.
+
+O `DinossauroService` importa `DinoZoo.Api.Entities` e `DinoZoo.Api.Enums` com `using` para escrever `Dinossauro` e `SexoDino` sem repetir os nomes completos. Já o `DinossauroRespostaDto` usa apenas o enum e só precisa importar `DinoZoo.Api.Enums`.
 
 | Sintaxe | Leitura prática |
 |---|---|
@@ -179,6 +187,12 @@ var consulta = _context.RecintosZoo
 O EF Core pode traduzir a navegação para uma junção e a contagem para uma subconsulta. Um recinto vazio deve aparecer com ocupação zero. Em SQL escrito à mão com `LEFT JOIN`, `COUNT(d.Id)` ignora o ID nulo da linha sem dinossauro. Já `COUNT(*)` contaria essa linha.
 
 Depois de materializar o recinto, `recinto.Dinossauros.Count` conta os objetos da coleção em memória. Ela pode estar incompleta. Use `Include` quando precisar carregar entidades relacionadas. Para responder com poucos campos, prefira projetar diretamente no DTO.
+
+### Navegação opcional e operador ternário
+
+Na projeção de dinossauros, `d.RecintoZoo != null ? d.RecintoZoo.TipoRecinto.Nome : null` verifica o recinto antes de acessar seu tipo. Testar apenas o nome exigia passar por `RecintoZoo` antes de saber se ele existia, gerando o aviso `CS8602`.
+
+Nos testes de `GET /dinossauros/{id}` com e sem recinto, a troca da condição eliminou o aviso e manteve o mesmo SQL. Os dois `LEFT JOIN` preservam o dinossauro sem recinto. Nesse caso, a coluna `[t].[Nome]` já retorna `NULL`, e o EF Core pôde selecioná-la diretamente, sem `CASE WHEN`.
 
 ## 5. Persistência
 
@@ -350,5 +364,40 @@ Na [migration inicial](DinoZoo.Api/Migrations/20261217201033_InitialCreate.cs), 
 | `git commit -m "Mensagem"` | Grava a seleção no histórico local. |
 | `git push origin main` | Envia os commits da branch main ao remoto origin. |
 | `git log -1 --oneline` | Qual é o último commit local? |
+
+## 9. DRY e refatoração
+
+**DRY (Don't Repeat Yourself)** recomenda manter cada regra em um lugar de referência. Uma pergunta ajuda a decidir quando extrair um trecho comum. Se a regra mudar, seria um erro atualizar apenas uma das cópias?
+
+| Caso no Dino Zoo | O que compartilhar | O que manter separado |
+|---|---|---|
+| [RecintosController](DinoZoo.Api/Controllers/RecintosController.cs) | Conversão de cada `TipoErro` em resposta HTTP | O GET retorna 200. O POST retorna 201 com `Location`. |
+| [RecintoService](DinoZoo.Api/Services/RecintoService.cs) | Projeção dos oito campos do DTO, incluindo o cálculo da ocupação | A listagem devolve vários itens. A consulta individual filtra também pelo ID e trata a ausência. |
+
+**Refatorar** é mudar a organização interna preservando o comportamento observável. No controller, um método privado pode concentrar o `switch`. No serviço, uma opção é receber uma consulta já filtrada e devolver um `IQueryable<RecintoRespostaDto>` com o `Select`. Assim cada operação escolhe quando executar a consulta. Preserve o filtro por zoo nas duas consultas e verifique o SQL gerado.
+
+**Extract Method e acoplamento.** Extrair o `switch` para `TratarErro` dá ao GET e ao POST uma única regra de conversão para HTTP. Receber `Resultado<T>` mantém a categoria e a mensagem juntas. Receber apenas `TipoErro? tipoErro` e `string? mensagem` deixa explícito o que o método usa e elimina a dependência de `Resultado<T>`. Nesse caso, quem chama deve passar os dois valores do mesmo resultado após verificar a falha.
+
+### Herança nos controllers
+
+Se `TratarErro` ficar em `RecintosController`, mudar de `private` para `protected` ainda deixa o método fora do alcance de `DinossaurosController`. Para compartilhar a implementação, os dois podem herdar de `ApiControllerBase`, que por sua vez herda de `ControllerBase`. Declare `TratarErro` como `protected` nessa classe intermediária. Assim, cada controller pode chamá-lo diretamente e a classe intermediária continua tendo acesso a `BadRequest()` e `NotFound()`.
+
+### Projeção reutilizável com Expression
+
+Uma alternativa ao método que recebe um `IQueryable` é extrair a própria lambda do `Select`. Um `Func<RecintoZoo, RecintoRespostaDto>` representa código executável. Um `Expression<Func<RecintoZoo, RecintoRespostaDto>>` guarda a estrutura da expressão para que o EF Core possa examiná-la. O namespace é `System.Linq.Expressions`.
+
+Em `.Select(ProjecaoRecinto)`, passe a expressão diretamente. Assim, o EF Core consegue ver os acessos a `r.TipoRecinto.Nome` e `r.Dinossauros.Count`. Chamar `.Compile()` cria um delegate e pode deslocar a projeção para a memória. Para investigar, use `ToQueryString()` na consulta antes de executá-la e procure o filtro por zoo e a contagem no SQL.
+
+**O que observamos no DinoZoo.** Ao extrair `ProjecaoRecinto`, os dois métodos mantiveram o mesmo SQL e os mesmos parâmetros que geravam antes. A consulta usa `INNER JOIN` para buscar o tipo de recinto e `COUNT(*)` para contar os dinossauros pelo par de chaves do recinto e do zoo. A consulta individual também usa `TOP(1)`. Para observar esse detalhe de `FirstOrDefaultAsync()`, capture o comando com um interceptor ou pelo log do EF Core. O `ToQueryString()` chamado antes desse método mostra apenas a consulta construída até aquele ponto.
+
+**Como conferir.** Compare status, corpo e cabeçalho `Location` antes e depois. Teste um recinto vazio, um ocupado e um de outro zoo. O último deve continuar retornando 404.
+
+## 10. Sorteio e arredondamento
+
+Em `SortearSexo()`, `Random.Shared.Next(0, 2)` inclui o limite inferior e exclui o superior. Os resultados possíveis são 0 e 1. A conversão explícita `(SexoDino)valor` associa esses números a `Macho` e `Femea`. O cast permite valores sem nome no enum, por isso o intervalo do sorteio precisa corresponder aos valores definidos.
+
+`Random.Shared.NextDouble()` sorteia uma fração entre 0 (inclusive) e 1 (exclusive). Para aplicar essa fração à faixa da espécie, use `minimo + fracao * (maximo - minimo)`. Se o tamanho varia de 10 a 13 metros e a fração é 0,75, o resultado é 12,25 metros.
+
+Use `Math.Round(resultado, 2)` no final do cálculo. Arredondar a fração antes da multiplicação reduziria a variedade dos valores. Mesmo que a fração seja menor que 1, um tamanho de 12,999 m pode chegar ao máximo de 13 m após o arredondamento.
 
 Para acompanhar os marcos do projeto, consulte o [resumo de progresso](resumo-progresso-dino-zoo.md).

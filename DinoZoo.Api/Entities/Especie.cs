@@ -1,4 +1,6 @@
-﻿namespace DinoZoo.Api
+﻿using DinoZoo.Api.Enums;
+
+namespace DinoZoo.Api.Entities
 {
     public class Especie
     {

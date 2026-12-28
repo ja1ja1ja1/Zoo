@@ -1,6 +1,6 @@
 @DinoZoo.Api_HostAddress = http://localhost:5281
 
-GET {{DinoZoo.Api_HostAddress}}/weatherforecast/
+GET {{DinoZoo.Api_HostAddress}}/catalogo/especies
 Accept: application/json
 
 ###

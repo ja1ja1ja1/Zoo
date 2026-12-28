@@ -39,6 +39,7 @@ builder.Services.AddDbContext<DinoZooContext>(options =>
 
 builder.Services.AddScoped<ICatalogoService, CatalogoService>();
 builder.Services.AddScoped<IRecintoService, RecintoService>();
+builder.Services.AddScoped<IDinossauroService, DinossauroService>();
 
 if (builder.Environment.IsDevelopment())
 {

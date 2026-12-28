@@ -1,4 +1,6 @@
-﻿namespace DinoZoo.Api.DTOs
+﻿using DinoZoo.Api.Enums;
+
+namespace DinoZoo.Api.DTOs
 {
     public record EspecieRespostaDto
     (

@@ -1,4 +1,7 @@
-﻿namespace DinoZoo.Api.Data
+﻿using DinoZoo.Api.Entities;
+using DinoZoo.Api.Enums;
+
+namespace DinoZoo.Api.Data
 {
     public static class CatalogoSeed
     {

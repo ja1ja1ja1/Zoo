@@ -2,12 +2,13 @@
 using DinoZoo.Api.DTOs;
 using DinoZoo.Api.Services;
 using Microsoft.AspNetCore.Mvc;
+using System.ComponentModel.DataAnnotations;
 
 namespace DinoZoo.Api.Controllers
 {
     [ApiController]
     [Route("recintos")]
-    public class RecintosController : ControllerBase
+    public class RecintosController : ApiControllerBase
     {
         private readonly IZooAtualService _zooAtualService;
         private readonly IRecintoService _recintoService;
@@ -31,7 +32,7 @@ namespace DinoZoo.Api.Controllers
             return Ok(lista);
         }
         [HttpGet("{id:int}")]
-        public async Task<IActionResult> ObterRecinto([FromRoute] int id)
+        public async Task<IActionResult> ObterRecinto([FromRoute][Range(1,int.MaxValue, ErrorMessage = "O identificador do recinto deve ser positivo.")] int id)
         {
             int zooId = await _zooAtualService.ObterZooIdAsync();
 
@@ -39,13 +40,7 @@ namespace DinoZoo.Api.Controllers
 
             if (!resultado.Sucesso)
             {
-                return resultado.TipoErro switch
-                {
-                    TipoErro.Validacao => BadRequest(resultado.Erro),
-                    TipoErro.NaoEncontrado => NotFound(resultado.Erro),
-                    TipoErro.Conflito => Conflict(resultado.Erro),
-                    _ => StatusCode(500)
-                };
+                return TratarErro(resultado.TipoErro, resultado.Erro);
             }
 
             return Ok(resultado.Dados);
@@ -61,13 +56,7 @@ namespace DinoZoo.Api.Controllers
 
             if (!resultado.Sucesso)
             {
-                return resultado.TipoErro switch
-                {
-                    TipoErro.Validacao => BadRequest(resultado.Erro),
-                    TipoErro.NaoEncontrado => NotFound(resultado.Erro),
-                    TipoErro.Conflito => Conflict(resultado.Erro),
-                    _ => StatusCode(500)
-                };
+                return TratarErro(resultado.TipoErro, resultado.Erro);
             }
                 
                 
@@ -78,5 +67,7 @@ namespace DinoZoo.Api.Controllers
             );
 
         }
+
+
     }
 }

@@ -1,13 +1,26 @@
 ﻿using DinoZoo.Api.Common;
 using DinoZoo.Api.Data;
 using DinoZoo.Api.DTOs;
+using DinoZoo.Api.Entities;
 using Microsoft.EntityFrameworkCore;
+using System.Linq.Expressions;
 
 namespace DinoZoo.Api.Services
 {
     public class RecintoService : IRecintoService
     {
         private readonly DinoZooContext _context;
+        private static readonly Expression<Func<RecintoZoo, RecintoRespostaDto>>
+            ProjecaoRecinto = r => new RecintoRespostaDto(
+                r.Id,
+                r.TipoRecintoId,
+                r.TipoRecinto.Nome,
+                r.TipoRecinto.Terreno,
+                r.TipoRecinto.Clima,
+                r.TipoRecinto.Vegetacao,
+                r.TipoRecinto.QtdMaximoDino,
+                r.Dinossauros.Count
+            );
         public RecintoService(DinoZooContext context)
         {
             _context = context;
@@ -16,32 +29,14 @@ namespace DinoZoo.Api.Services
         {
             return await _context.RecintosZoo
                 .Where(r => r.ZooId == zooId)
-                .Select(r => new RecintoRespostaDto(
-                    r.Id,
-                    r.TipoRecintoId,
-                    r.TipoRecinto.Nome,
-                    r.TipoRecinto.Terreno,
-                    r.TipoRecinto.Clima,
-                    r.TipoRecinto.Vegetacao,
-                    r.TipoRecinto.QtdMaximoDino,
-                    r.Dinossauros.Count
-                ))
+                .Select(ProjecaoRecinto)
                 .ToListAsync();
         }
         public async Task<Resultado<RecintoRespostaDto>> ObterRecintoAsync(int zooId, int id)
         {
             var recinto = await _context.RecintosZoo
                 .Where(r => r.ZooId == zooId && r.Id == id)
-                .Select(r => new RecintoRespostaDto(
-                    r.Id,
-                    r.TipoRecintoId,
-                    r.TipoRecinto.Nome,
-                    r.TipoRecinto.Terreno,
-                    r.TipoRecinto.Clima,
-                    r.TipoRecinto.Vegetacao,
-                    r.TipoRecinto.QtdMaximoDino,
-                    r.Dinossauros.Count
-                ))
+                .Select(ProjecaoRecinto)
                 .FirstOrDefaultAsync();
 
             if (recinto == null) return Resultado<RecintoRespostaDto>.Falha("Recinto inexistente", TipoErro.NaoEncontrado);
@@ -60,7 +55,7 @@ namespace DinoZoo.Api.Services
                 .AsNoTracking()
                 .FirstOrDefaultAsync(t => t.Id == dto.TipoRecintoId);
 
-            if(tipoRecinto == null) return Resultado<RecintoRespostaDto>.Falha("Tipo de recinto inexistente.", TipoErro.Validacao);
+            if(tipoRecinto == null) return Resultado<RecintoRespostaDto>.Falha("Tipo de recinto inexistente.", TipoErro.NaoEncontrado);
 
             RecintoZoo recinto = new RecintoZoo { ZooId = zooId, TipoRecintoId = tipoRecinto.Id };
 
@@ -81,5 +76,6 @@ namespace DinoZoo.Api.Services
 
             return Resultado<RecintoRespostaDto>.Ok(resposta);
         }
+
     }
 }

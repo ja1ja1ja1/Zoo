@@ -1,4 +1,4 @@
-﻿namespace DinoZoo.Api
+﻿namespace DinoZoo.Api.Entities
 {
     public class Zoo
     {

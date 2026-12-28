@@ -1,4 +1,6 @@
-﻿namespace DinoZoo.Api
+﻿using DinoZoo.Api.Enums;
+
+namespace DinoZoo.Api.Entities
 {
     public class Dinossauro
     {
@@ -14,11 +16,5 @@
         public int? RecintoZooId { get; set; }
         public RecintoZoo? RecintoZoo { get; set; }
 
-    }
-
-    public enum SexoDino
-    {
-        Macho = 0,
-        Femea = 1
     }
 }

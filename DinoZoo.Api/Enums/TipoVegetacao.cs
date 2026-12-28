@@ -1,4 +1,4 @@
-namespace DinoZoo.Api
+namespace DinoZoo.Api.Enums
 {
     public enum TipoVegetacao
     {

@@ -1,4 +1,6 @@
-﻿namespace DinoZoo.Api.Data
+﻿using DinoZoo.Api.Entities;
+
+namespace DinoZoo.Api.Data
 {
     public static class ZooDesenvolvimentoSeed
     {
