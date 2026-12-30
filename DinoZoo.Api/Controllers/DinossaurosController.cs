@@ -62,5 +62,21 @@ namespace DinoZoo.Api.Controllers
             );
 
         }
+        [HttpPut("{id:int}/recinto")]
+        public async Task<IActionResult> MoverDinossauro([FromRoute][Range(1, int.MaxValue,
+            ErrorMessage = "O identificador do dinossauro deve ser positivo.")] int id, [FromBody] MoverDinossauroDto dto)
+        {
+            int zooId = await _zooAtualService.ObterZooIdAsync();
+
+            var resultado = await _dinossauroService.MoverDinossauroAsync(zooId, id, dto);
+
+            if (!resultado.Sucesso)
+            {
+                return TratarErro(resultado.TipoErro, resultado.Erro);
+            }
+
+            return Ok(resultado.Dados);
+
+        }
     }
 }

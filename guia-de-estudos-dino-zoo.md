@@ -194,7 +194,47 @@ Na projeção de dinossauros, `d.RecintoZoo != null ? d.RecintoZoo.TipoRecinto.N
 
 Nos testes de `GET /dinossauros/{id}` com e sem recinto, a troca da condição eliminou o aviso e manteve o mesmo SQL. Os dois `LEFT JOIN` preservam o dinossauro sem recinto. Nesse caso, a coluna `[t].[Nome]` já retorna `NULL`, e o EF Core pôde selecioná-la diretamente, sem `CASE WHEN`.
 
+### Any dentro de uma projeção
+
+Ao consultar o recinto de destino, filtre por ID do recinto e do zoo antes de montar o tipo anônimo. Dentro do `Select`, a propriedade `PossuiOutraEspecie = r.Dinossauros.Any(d => d.EspecieId != dino.EspecieId)` indica se algum ocupante tem espécie diferente da do animal em movimento. Em um recinto vazio, o resultado é `false`.
+
+O `Any()` faz parte da expressão que o EF Core pode traduzir para `EXISTS`. O `FirstOrDefaultAsync()` executa a consulta inteira de forma assíncrona. Já `AnyAsync()` serve quando a própria resposta final da consulta é um booleano, como na verificação da existência do zoo.
+
 ## 5. Persistência
+
+### using, IDisposable e IAsyncDisposable
+
+Em `using DinoZoo.Api.Data;`, o `using` importa um namespace. Em `using var leitor = File.OpenText(caminho);`, o compilador garante a chamada a `Dispose()` ao sair do escopo. A interface `IDisposable` define esse método síncrono. A interface `IAsyncDisposable` define `ValueTask DisposeAsync()`, que permite aguardar a liberação do recurso com `await using`.
+
+Em `await using var transacao = await _context.Database.BeginTransactionAsync();`, o `await` da direita aguarda a abertura. O da esquerda aguarda o descarte ao sair do escopo, inclusive por retorno antecipado ou exceção. Pense em um `try/finally` com `await transacao.DisposeAsync()` no `finally`.
+
+No SQL Server, descartar uma transação ativa sem confirmação desfaz as alterações pendentes. No caminho de sucesso, chame `CommitAsync()` depois de `SaveChangesAsync()`. O serviço descarta a transação que abriu. A injeção de dependência gerencia o ciclo de vida do contexto recebido pelo construtor.
+
+### FromSql e FormattableString
+
+O tipo esperado pelo C# muda o resultado da interpolação. Com `int id = 4;`, a expressão `var texto = $"WHERE Id = {id}";` produz a string pronta `WHERE Id = 4`. Com `FormattableString filtro = $"WHERE Id = {id}";`, `filtro.Format` contém `WHERE Id = {0}` e `filtro.GetArgument(0)` contém o inteiro 4.
+
+O [FromSql do EF Core](https://learn.microsoft.com/pt-br/ef/core/querying/sql-queries) recebe `FormattableString`, preservando a separação entre SQL e valores. Passe a interpolação diretamente ou declare a variável como `FormattableString`. Use parâmetros para valores e mantenha os nomes de tabelas e colunas fixos no SQL.
+
+### Bloqueio do recinto de destino no SQL Server
+
+O `MoverDinossauroAsync` inicia uma transação e consulta o recinto por `dto.RecintoZooId` e `zooId` com `UPDLOCK, ROWLOCK`. O parâmetro `id` identifica o dinossauro. Usá-lo no bloqueio fazia dois animais disputando a mesma vaga bloquearem registros diferentes. Se o destino existe, o serviço verifica a ocupação e as espécies antes de salvar e confirmar a transação.
+
+Nos dois testes simultâneos no LocalDB, a segunda consulta aguardou a primeira transação mesmo com `AsNoTracking()`. Na disputa pela última vaga, o recinto terminou com três animais em três vagas. Na disputa por um recinto vazio, entrou uma única espécie. Todas as operações que adicionam animais precisam seguir o mesmo protocolo.
+
+`ROWLOCK` solicita granularidade de linha. O SQL Server pode bloquear uma chave de índice, e outros bloqueios ainda podem ocorrer. Consulte a [documentação de dicas de tabela](https://learn.microsoft.com/pt-br/sql/t-sql/queries/hints-transact-sql-table).
+
+### Validações simultâneas na movimentação
+
+No teste com transação explícita e sem bloqueio do destino, o retorno antecipado por recinto inexistente deixou `Database.CurrentTransaction` nulo. As duas disputas simultâneas ainda violaram as regras. Encerrar a transação corretamente e coordenar o acesso ao destino são problemas distintos.
+
+Uma transação começa com `BEGIN TRANSACTION`. O `COMMIT` confirma as alterações e o `ROLLBACK` as desfaz. No DinoZoo, a **atomicidade** garante que as gravações da movimentação sejam confirmadas ou desfeitas em conjunto. O **isolamento** determina como as operações simultâneas podem interferir nas leituras e gravações umas das outras.
+
+Com `READ COMMITTED`, duas transações podem ler a mesma ocupação já confirmada antes de qualquer uma gravar. Iniciar a transação antes da contagem é parte da solução quando usamos o isolamento para proteger a leitura. Também precisamos escolher como coordenar o acesso ao recinto.
+
+Em `MoverDinossauroAsync`, o EF Core envia `COUNT(*)` e `EXISTS` na mesma consulta de destino, correlacionados pelo ID do recinto e do zoo. A gravação acontece depois. No LocalDB, duas operações leram a ocupação de 2/3 antes de salvar e ambas foram aceitas, chegando a 4/3. Em outro teste, duas espécies entraram no mesmo recinto vazio.
+
+A verificação `Quantidade >= Capacidade` vale para o estado lido. Para preservar a regra sob concorrência, é preciso coordenar a leitura e a gravação entre operações que disputam o mesmo destino. A transação automática de `SaveChangesAsync()` não inclui a consulta anterior.
 
 **ORM** é o mapeamento entre objetos e dados relacionais. No modelo Code First, as classes e configurações orientam o esquema. Uma migration descreve a evolução desse esquema.
 
@@ -259,6 +299,16 @@ if (nomesExistentes.Add(especie.Nome))
 **Big O** descreve como o custo cresce. Para comparar n nomes do catálogo com m nomes do banco, buscar em uma lista para cada nome pode custar O(n × m). Construir o conjunto e consultá-lo custa O(n + m) em média para nomes de tamanho limitado, com memória adicional. A busca no conjunto custa O(1) em média. Dois loops aninhados também podem ser lineares quando cada item pertence a um único grupo visitado uma vez.
 
 ## 7. Validação e resultados
+
+### Alvo de um atributo em records posicionais
+
+No [MoverDinossauroDto](DinoZoo.Api/DTOs/MoverDinossauroDto.cs), o compilador cria um parâmetro do construtor e uma propriedade pública com o mesmo nome. O prefixo `property:` direciona o atributo à propriedade gerada. Sem prefixo, o atributo nessa posição vai para o parâmetro, como se escrevêssemos `param:`.
+
+- `[property: JsonRequired]` permite que o System.Text.Json exija a presença do campo no JSON. Assim, `{}` falha na desserialização.
+- `int?` permite receber `{"recintoZooId": null}` para retirar o animal do recinto.
+- `[Range(1, int.MaxValue)]` fica no parâmetro, onde o MVC procura a validação do record posicional. Aceita `null` e rejeita zero e negativos.
+
+O alvo do atributo independe da ordem das linhas. `property:` também não define o nome da chave JSON. Na configuração web do projeto, a propriedade C# `RecintoZooId` corresponde a `recintoZooId` no JSON.
 
 | Situação | Onde tratar | Recurso |
 |---|---|---|

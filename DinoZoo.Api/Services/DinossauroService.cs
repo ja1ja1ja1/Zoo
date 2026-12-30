@@ -37,6 +37,80 @@ namespace DinoZoo.Api.Services
                 .ToListAsync();
         }
 
+        public async Task<Resultado<DinossauroRespostaDto>> MoverDinossauroAsync(int zooId, int id, MoverDinossauroDto dto)
+        {
+            var zooExiste = await _context.Zoos.AnyAsync(z => z.Id == zooId);
+
+            if (!zooExiste) return Resultado<DinossauroRespostaDto>.Falha("Zoo inexistente.", TipoErro.NaoEncontrado);
+
+            //Já obtem dados do Dinossauro para montar o DTO de resposta sem precisar realizar outra consulta ao banco.
+            var dino = await _context.Dinossauros
+                .Include(d => d.Especie)
+                .FirstOrDefaultAsync(d => d.Id == id && d.ZooId == zooId);
+
+            if (dino == null) return Resultado<DinossauroRespostaDto>.Falha("Dino inexistente.", TipoErro.NaoEncontrado);
+
+            if (dino.RecintoZooId == dto.RecintoZooId) return await ObterDinossauroAsync(zooId, id);
+
+            if(dto.RecintoZooId == null)
+            {
+                dino.RecintoZooId = null;
+
+                await _context.SaveChangesAsync();
+
+                return await ObterDinossauroAsync(zooId, id);
+            }
+
+            await using var transaction =
+                await _context.Database.BeginTransactionAsync();
+
+            FormattableString sql = $"""
+                SELECT *
+                FROM RecintosZoo WITH (UPDLOCK, ROWLOCK)
+                WHERE Id = {dto.RecintoZooId}
+                AND ZooId = {zooId}
+                """;
+
+            var recintoBloqueado = await _context.RecintosZoo
+                .FromSql(sql)
+                .AsNoTracking()
+                .FirstOrDefaultAsync();
+
+            if (recintoBloqueado == null)
+                return Resultado<DinossauroRespostaDto>.Falha(
+                    "Recinto inexistente.",
+                    TipoErro.NaoEncontrado);
+
+            var recinto = await _context.RecintosZoo
+                .Where(r => r.ZooId == zooId && r.Id == dto.RecintoZooId)
+                .Select(r => new
+                {
+                    Terreno = r.TipoRecinto.Terreno,
+                    Capacidade = r.TipoRecinto.QtdMaximoDino,
+                    Quantidade = r.Dinossauros.Count,
+                    PossuiOutraEspecie = r.Dinossauros.Any(d => d.EspecieId != dino.EspecieId)
+                })
+                .AsNoTracking()
+                .FirstOrDefaultAsync();
+
+            if(recinto == null) return Resultado<DinossauroRespostaDto>.Falha("Recinto inexistente.", TipoErro.NaoEncontrado);
+
+            if(recinto.Terreno != dino.Especie.Habitat) return Resultado<DinossauroRespostaDto>.Falha("Recinto possui terreno incompativel com o dinossauro.", TipoErro.Validacao);
+            if(recinto.PossuiOutraEspecie) return Resultado<DinossauroRespostaDto>.Falha("Recinto possui outra especie.", TipoErro.Conflito);
+            if(recinto.Quantidade >= recinto.Capacidade) return Resultado<DinossauroRespostaDto>.Falha("Recinto atingiu capacidade maxima de dinossauros.", TipoErro.Conflito);
+
+            dino.RecintoZooId = dto.RecintoZooId;
+
+            await _context.SaveChangesAsync();
+
+            await transaction.CommitAsync();
+
+            return await ObterDinossauroAsync(zooId, id);
+
+
+
+
+        }
         public async Task<Resultado<DinossauroRespostaDto>> AdquirirDinossauroAsync(int zooId, AdquirirDinossauroDto dto)
         {
             var zooExiste = await _context.Zoos.AnyAsync(z => z.Id == zooId);
